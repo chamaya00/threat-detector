@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1a1a2e">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="description" content="Threat Detection PWA - Detect approaching people using AI">
+
+    <title>Threat Detector</title>
+
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="css/styles.css">
+
+    <!-- TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+</head>
+<body>
+    <div id="app">
+        <!-- Loading Screen -->
+        <div id="loading-screen" class="loading-screen">
+            <div class="loading-content">
+                <div class="loading-spinner"></div>
+                <h2>Threat Detector</h2>
+                <p id="loading-status">Initializing...</p>
+            </div>
+        </div>
+
+        <!-- Main Application -->
+        <div id="main-container" class="main-container hidden">
+            <!-- Header -->
+            <header class="header">
+                <button id="settings-btn" class="icon-btn" aria-label="Settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/>
+                    </svg>
+                </button>
+                <h1 class="title">Threat Detector</h1>
+                <button id="flip-camera-btn" class="icon-btn" aria-label="Flip Camera">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                        <circle cx="12" cy="13" r="4"/>
+                        <path d="M17 8l2-2m0 0l2 2m-2-2v4"/>
+                    </svg>
+                </button>
+            </header>
+
+            <!-- Camera View -->
+            <div id="camera-container" class="camera-container">
+                <video id="video" autoplay playsinline muted></video>
+                <canvas id="overlay-canvas"></canvas>
+
+                <!-- Permission Request -->
+                <div id="permission-prompt" class="permission-prompt hidden">
+                    <div class="permission-content">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="camera-icon">
+                            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                            <circle cx="12" cy="13" r="4"/>
+                        </svg>
+                        <h3>Camera Access Required</h3>
+                        <p>This app needs camera access to detect approaching people.</p>
+                        <button id="request-camera-btn" class="primary-btn">Enable Camera</button>
+                    </div>
+                </div>
+
+                <!-- Error Message -->
+                <div id="error-message" class="error-message hidden">
+                    <p id="error-text"></p>
+                    <button id="retry-btn" class="primary-btn">Retry</button>
+                </div>
+            </div>
+
+            <!-- Status Bar -->
+            <footer class="status-bar">
+                <div class="status-item">
+                    <span class="status-label">FPS</span>
+                    <span id="fps-value" class="status-value">--</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Persons</span>
+                    <span id="person-count" class="status-value">0</span>
+                </div>
+                <div class="status-item">
+                    <span class="status-label">Inference</span>
+                    <span id="inference-time" class="status-value">--ms</span>
+                </div>
+                <div id="alert-status" class="status-item status-alert">
+                    <span class="status-indicator"></span>
+                    <span id="alert-text">Ready</span>
+                </div>
+            </footer>
+        </div>
+
+        <!-- Settings Panel -->
+        <div id="settings-panel" class="settings-panel hidden">
+            <div class="settings-header">
+                <h2>Settings</h2>
+                <button id="close-settings-btn" class="icon-btn" aria-label="Close">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M18 6L6 18M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="settings-content">
+                <!-- Detection Settings -->
+                <section class="settings-section">
+                    <h3>Detection</h3>
+                    <div class="setting-item">
+                        <label for="confidence-threshold">
+                            Confidence Threshold
+                            <span id="confidence-value" class="setting-value">0.50</span>
+                        </label>
+                        <input type="range" id="confidence-threshold" min="0.3" max="0.9" step="0.05" value="0.5">
+                    </div>
+                    <div class="setting-item">
+                        <label for="alert-threshold">
+                            Alert Threshold
+                            <span id="alert-threshold-value" class="setting-value">0.50</span>
+                        </label>
+                        <input type="range" id="alert-threshold" min="0.3" max="0.9" step="0.05" value="0.5">
+                    </div>
+                </section>
+
+                <!-- Weight Settings -->
+                <section class="settings-section">
+                    <h3>Threat Weights</h3>
+                    <div class="setting-item">
+                        <label for="approach-weight">
+                            Approach Velocity
+                            <span id="approach-weight-value" class="setting-value">40%</span>
+                        </label>
+                        <input type="range" id="approach-weight" min="0" max="100" step="5" value="40">
+                    </div>
+                    <div class="setting-item">
+                        <label for="proximity-weight">
+                            Proximity
+                            <span id="proximity-weight-value" class="setting-value">30%</span>
+                        </label>
+                        <input type="range" id="proximity-weight" min="0" max="100" step="5" value="30">
+                    </div>
+                    <div class="setting-item">
+                        <label for="trajectory-weight">
+                            Trajectory
+                            <span id="trajectory-weight-value" class="setting-value">30%</span>
+                        </label>
+                        <input type="range" id="trajectory-weight" min="0" max="100" step="5" value="30">
+                    </div>
+                </section>
+
+                <!-- Display Settings -->
+                <section class="settings-section">
+                    <h3>Display</h3>
+                    <div class="setting-item toggle-item">
+                        <label for="show-boxes">Show Bounding Boxes</label>
+                        <input type="checkbox" id="show-boxes" checked>
+                    </div>
+                    <div class="setting-item toggle-item">
+                        <label for="show-scores">Show Threat Scores</label>
+                        <input type="checkbox" id="show-scores" checked>
+                    </div>
+                    <div class="setting-item toggle-item">
+                        <label for="show-trajectories">Show Trajectories</label>
+                        <input type="checkbox" id="show-trajectories" checked>
+                    </div>
+                </section>
+
+                <!-- Alert Settings -->
+                <section class="settings-section">
+                    <h3>Alerts</h3>
+                    <div class="setting-item toggle-item">
+                        <label for="enable-vibration">Enable Vibration</label>
+                        <input type="checkbox" id="enable-vibration" checked>
+                    </div>
+                    <div class="setting-item toggle-item">
+                        <label for="enable-audio">Enable Audio</label>
+                        <input type="checkbox" id="enable-audio">
+                    </div>
+                    <div class="setting-item">
+                        <button id="test-vibration-btn" class="secondary-btn">Test Vibration</button>
+                    </div>
+                </section>
+
+                <!-- Performance Stats -->
+                <section class="settings-section">
+                    <h3>Performance</h3>
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <span class="stat-label">Avg FPS</span>
+                            <span id="avg-fps" class="stat-value">--</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Avg Inference</span>
+                            <span id="avg-inference" class="stat-value">--ms</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Tracked IDs</span>
+                            <span id="tracked-ids" class="stat-value">0</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Resolution</span>
+                            <span id="resolution" class="stat-value">--</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- Settings Overlay -->
+        <div id="settings-overlay" class="settings-overlay hidden"></div>
+    </div>
+
+    <!-- JavaScript Modules -->
+    <script src="js/camera.js"></script>
+    <script src="js/detector.js"></script>
+    <script src="js/tracker.js"></script>
+    <script src="js/threatScorer.js"></script>
+    <script src="js/alertManager.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
